@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <meta name="theme-color" content="#15252b" />
+    <link rel="icon" type="image/svg+xml" href="mark.svg" />
+    <title>SKYFALL — 飞行甲板</title>
+    <script type="module" crossorigin src="assets/index-DStMzxUw.js"></script>
+    <link rel="stylesheet" crossorigin href="assets/index-Bbl4q3bK.css">
+    <style>
+      /* ---- SKYFALL 手机触控层（仅触屏设备显示；游戏本体代码未改动） ---- */
+      /* 布局按游戏实测面板位置排布：飞行数据(telemetry)、小地图(map-box)、
+         战术雷达(radar-panel)、武器面板(weapon-panel)、任务面板(ops-panel)
+         均不得被触控按钮遮挡；横屏时另有 JS 按实测位置微调。 */
+      #touch-layer{position:fixed;inset:0;z-index:40;pointer-events:none;display:none}
+      #touch-layer.on{display:block}
+      #touch-layer button{pointer-events:auto;touch-action:none;-webkit-user-select:none;user-select:none;
+        font-family:inherit;color:#eaf2e4;background:rgba(10,25,28,.55);border:1px solid rgba(234,242,228,.4);
+        border-radius:10px;backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);cursor:pointer;
+        white-space:nowrap}
+      #touch-layer button.held{background:rgba(214,178,94,.75);border-color:#e8c877;color:#1a2a2b}
+      .tl-actions{position:absolute;display:flex;gap:6px}
+      .tl-actions button{min-width:36px;height:34px;padding:0 8px;font-size:12px}
+      #touch-toggle.off{opacity:.55}
+      .tl-left{position:absolute;display:flex;align-items:flex-start;gap:10px}
+      .tl-turn{display:flex;flex-direction:column;gap:8px}
+      .tl-turn button{width:52px;height:40px;font-size:12px}
+      #stick{position:relative;width:116px;height:116px;border-radius:50%;flex:none;
+        border:2px solid rgba(234,242,228,.45);
+        background:radial-gradient(circle,rgba(10,25,28,.38),rgba(10,25,28,.14));touch-action:none}
+      #stick-knob{position:absolute;left:50%;top:50%;width:52px;height:52px;border-radius:50%;
+        transform:translate(-50%,-50%);background:rgba(234,242,228,.42);border:1px solid rgba(234,242,228,.6);
+        display:flex;align-items:center;justify-content:center;font-size:10px;color:#12211f}
+      .tl-right{position:absolute;display:flex;align-items:flex-end;gap:10px}
+      .tl-fire-col{display:flex;flex-direction:column;gap:8px;align-items:center}
+      #btn-fire{width:64px;height:64px;border-radius:50%;font-size:14px;font-weight:700;
+        background:rgba(178,58,44,.62);border-color:rgba(255,180,160,.6)}
+      #btn-fire.held{background:rgba(220,80,55,.85)}
+      .tl-sub{display:flex;gap:8px}
+      .tl-sub button{width:52px;height:40px;font-size:12px}
+      #btn-missile{background:rgba(160,110,20,.55)}
+      #btn-boost{background:rgba(190,90,20,.55)}
+      /* 横屏引导浮层 */
+      #landscape-guide{position:fixed;inset:0;z-index:60;display:none;place-items:center;
+        background:rgba(4,12,14,.72);padding:20px}
+      #landscape-guide.on{display:grid}
+      .lg-card{max-width:320px;width:100%;text-align:center;background:#15252b;color:#eaf2e4;
+        border:2px solid #516263;border-radius:8px;padding:22px 18px;box-shadow:4px 4px 0 rgba(0,0,0,.4)}
+      .lg-card h2{margin:0 0 8px;font-size:18px}
+      .lg-card p{margin:0 0 16px;font-size:13px;line-height:1.6;color:#c9ddbb}
+      .lg-card button{display:block;width:100%;height:42px;margin-top:8px;font-size:14px;border-radius:6px;
+        border:1px solid rgba(234,242,228,.4);background:rgba(255,255,255,.08);color:#eaf2e4;cursor:pointer}
+      .lg-card button.primary{background:#d6b25e;border-color:#e8c877;color:#1a2a2b;font-weight:700}
+      .lg-hint{margin-top:10px;font-size:12px;color:#9db3a4}
+      /* ---- 竖屏：摇杆与开火分居左右中部（上下均有面板，中间带最空） ---- */
+      @media (orientation:portrait){
+        .tl-actions{top:170px;right:10px;flex-direction:column}
+        .tl-actions button{width:52px;height:36px;padding:0;font-size:11px}
+        .tl-left{left:10px;top:300px}
+        .tl-right{right:10px;top:300px}
+      }
+      /* ---- 横屏：摇杆/开火进上下两排面板之间的中带，操作按钮放到底部中央 ---- */
+      @media (orientation:landscape){
+        .tl-actions{left:50%;bottom:54px;transform:translateX(-50%);flex-direction:row}
+        .tl-left{left:10px;top:184px}
+        #stick{width:84px;height:84px}
+        #stick-knob{width:40px;height:40px}
+        .tl-turn button{width:44px;height:38px}
+        .tl-right{right:10px;top:200px}
+        .tl-fire-col{flex-direction:row;align-items:center}
+        #btn-fire{width:56px;height:56px}
+        .tl-sub button{width:44px;height:40px}
+        /* 触屏横屏时把游戏侧边面板收紧，给中带腾地方：
+           飞行数据与导航图压小；战斗雷达上移（仅 ≥380px 高的屏幕，避免顶栏遮挡） */
+        body.sf-touch .telemetry{width:150px}
+        body.sf-touch .telemetry .panel-bar{height:22px}
+        body.sf-touch .telemetry .readings{padding:2px 0 1px}
+        body.sf-touch .telemetry .readings strong{font-size:17px}
+        body.sf-touch .telemetry .engine{padding:2px 10px 3px}
+        body.sf-touch .map-box{width:110px}
+        body.sf-touch .map-box .panel-bar{height:22px}
+        body.sf-touch .map-box canvas{height:44px}
+        body.sf-touch .map-box .map-strip{padding:1px 6px;font-size:8px}
+        body.sf-touch .ops-panel{width:200px}
+        body.sf-touch .weapon-panel{width:190px}
+        body.sf-touch .radar-panel{width:130px}
+        body.sf-touch .radar-panel canvas{height:60px}
+        body.sf-touch .radar-panel .radar-foot{padding:2px 9px}
+      }
+      @media (orientation:landscape) and (min-height:380px){
+        body.sf-touch .radar-panel{bottom:210px}
+      }
+      /* 横屏中带太矮时（小屏手机 / 战斗面板全出），触控组自动缩小两档 */
+      #touch-layer.sz-compact #stick{width:64px;height:64px}
+      #touch-layer.sz-compact #stick-knob{width:32px;height:32px}
+      #touch-layer.sz-compact .tl-turn button{height:30px}
+      #touch-layer.sz-compact #btn-fire{width:48px;height:48px}
+      #touch-layer.sz-compact .tl-sub button{height:36px}
+      #touch-layer.sz-mini #stick{width:52px;height:52px}
+      #touch-layer.sz-mini #stick-knob{width:26px;height:26px}
+      #touch-layer.sz-mini .tl-turn button{height:26px}
+      #touch-layer.sz-mini #btn-fire{width:44px;height:44px}
+      #touch-layer.sz-mini .tl-sub button{height:32px}
+      @media (max-width:490px) and (orientation:portrait){
+        #stick{width:104px;height:104px}
+        #stick-knob{width:48px;height:48px}
+        .tl-left{left:8px}
+        .tl-right{right:8px}
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+
+    <!-- 手机触控层：仅触屏设备、飞行中显示；合成键盘事件驱动游戏 -->
+    <div id="touch-layer" aria-label="触控飞行">
+      <div class="tl-actions">
+        <button type="button" data-tap="KeyV" title="切换视角（V）">视角</button>
+        <button type="button" data-tap="KeyH" title="平飞（H）">平飞</button>
+        <button type="button" data-tap="KeyT" title="切换目标（T）">目标</button>
+        <button type="button" data-tap="KeyX" title="切换武器（X）">武器</button>
+        <button type="button" data-tap="KeyP" title="暂停（P）">暂停</button>
+        <button type="button" id="touch-toggle" title="开关触控层">触控·开</button>
+      </div>
+      <div class="tl-left">
+        <div id="stick" aria-label="虚拟摇杆：俯仰 / 横滚"><div id="stick-knob">摇杆</div></div>
+        <div class="tl-turn">
+          <button type="button" data-hold="KeyQ" title="左转弯（Q）">◀ 转弯</button>
+          <button type="button" data-hold="KeyE" title="右转弯（E）">转弯 ▶</button>
+        </div>
+      </div>
+      <div class="tl-right">
+        <div class="tl-fire-col">
+          <button type="button" id="btn-fire" data-hold="Space" title="按住开火（空格）">开火</button>
+          <div class="tl-sub">
+            <button type="button" id="btn-missile" data-tap="KeyM" title="发射导弹（M）">导弹</button>
+            <button type="button" id="btn-boost" data-hold="ShiftLeft" title="加力（Shift）">加力</button>
+            <button type="button" id="btn-brake" data-hold="ControlLeft" title="刹车（Ctrl）">刹车</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 横屏引导：竖屏飞行时出现 -->
+    <div id="landscape-guide" role="dialog" aria-label="横屏游玩提示">
+      <div class="lg-card">
+        <h2>建议横屏游玩</h2>
+        <p>横屏后飞行数据、战术雷达和触控按钮互不遮挡，摇杆和开火也更好操作。</p>
+        <button type="button" class="primary" id="lg-rotate">横屏游玩</button>
+        <button type="button" id="lg-dismiss">先竖屏玩</button>
+        <div class="lg-hint" id="lg-hint" hidden>已尝试请求横屏；如未生效，请手动旋转手机，并关闭竖屏锁定。</div>
+      </div>
+    </div>
+
+    <script>
+    (function () {
+      'use strict';
+      var IS_TOUCH = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+      if (!IS_TOUCH || !document.getElementById('app')) return;
+      document.body.classList.add('sf-touch');
+
+      var layer = document.getElementById('touch-layer');
+      var toggle = document.getElementById('touch-toggle');
+      var guide = document.getElementById('landscape-guide');
+      var guideHint = document.getElementById('lg-hint');
+      var leftEl = document.querySelector('.tl-left');
+      var rightEl = document.querySelector('.tl-right');
+      var enabled = true;
+      var guideDismissed = false;
+      var heldCodes = {};   // code -> active pointer count
+      var stickPointer = null;
+      var DEAD = 0.15;      // 摇杆死区
+
+      function sendKey(code, down) {
+        var key = code === 'Space' ? ' ' : code.replace(/^Key/, '').replace('ShiftLeft', 'Shift').replace('ControlLeft', 'Control');
+        window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', {
+          code: code, key: key, bubbles: true, cancelable: true
+        }));
+      }
+      function holdStart(code) {
+        heldCodes[code] = (heldCodes[code] || 0) + 1;
+        if (heldCodes[code] === 1) sendKey(code, true);
+      }
+      function holdEnd(code) {
+        if (!heldCodes[code]) return;
+        heldCodes[code] -= 1;
+        if (heldCodes[code] === 0) sendKey(code, false);
+      }
+      function releaseAllKeys() {
+        Object.keys(heldCodes).forEach(function (code) {
+          if (heldCodes[code] > 0) sendKey(code, false);
+        });
+        heldCodes = {};
+        setAnalog(0, 0, false);
+      }
+
+      // ---- 摇杆：模拟量（游戏内置 window.__sfAnalog 钩子） ----
+      var stick = document.getElementById('stick');
+      var knob = document.getElementById('stick-knob');
+      function stickRadius() {
+        return Math.max(20, (stick.offsetWidth - knob.offsetWidth) / 2);
+      }
+      function setAnalog(pitch, roll, active) {
+        window.__sfAnalog = { active: !!active, pitch: pitch, roll: roll };
+        window.dispatchEvent(new Event('sf-analog'));
+      }
+      function stickMove(clientX, clientY) {
+        var R = stickRadius();
+        var r = stick.getBoundingClientRect();
+        var dx = clientX - (r.left + r.width / 2);
+        var dy = clientY - (r.top + r.height / 2);
+        var len = Math.sqrt(dx * dx + dy * dy);
+        if (len > R) { dx = dx / len * R; dy = dy / len * R; len = R; }
+        knob.style.transform = 'translate(calc(-50% + ' + dx + 'px), calc(-50% + ' + dy + 'px))';
+        var nx = dx / R, ny = dy / R;
+        var mag = Math.sqrt(nx * nx + ny * ny);
+        if (mag < DEAD) { setAnalog(0, 0, true); return; }
+        // 上推 = W（pitch 为负），右推 = D（roll 为正），与键盘等价
+        setAnalog(ny, nx, true);
+      }
+      function stickEnd() {
+        stickPointer = null;
+        knob.style.transform = 'translate(-50%,-50%)';
+        setAnalog(0, 0, false);
+      }
+      stick.addEventListener('pointerdown', function (e) {
+        e.preventDefault();
+        stickPointer = e.pointerId;
+        try { stick.setPointerCapture(e.pointerId); } catch (err) {}
+        stickMove(e.clientX, e.clientY);
+      });
+      stick.addEventListener('pointermove', function (e) {
+        if (e.pointerId !== stickPointer) return;
+        e.preventDefault();
+        stickMove(e.clientX, e.clientY);
+      });
+      ['pointerup', 'pointercancel'].forEach(function (ev) {
+        stick.addEventListener(ev, function (e) {
+          if (e.pointerId === stickPointer) stickEnd();
+        });
+      });
+
+      // ---- 按住型按钮：Q/E 转弯、空格开火、Shift 加力、Ctrl 刹车 ----
+      document.querySelectorAll('#touch-layer [data-hold]').forEach(function (btn) {
+        var code = btn.getAttribute('data-hold');
+        btn.addEventListener('pointerdown', function (e) {
+          e.preventDefault();
+          try { btn.setPointerCapture(e.pointerId); } catch (err) {}
+          btn.classList.add('held');
+          holdStart(code);
+        });
+        var end = function () {
+          if (!btn.classList.contains('held')) return;
+          btn.classList.remove('held');
+          holdEnd(code);
+        };
+        btn.addEventListener('pointerup', end);
+        btn.addEventListener('pointercancel', end);
+        btn.addEventListener('lostpointercapture', end);
+      });
+
+      // ---- 点按型按钮：M 导弹、V 视角、H 平飞、T 目标、X 武器、P 暂停 ----
+      document.querySelectorAll('#touch-layer [data-tap]').forEach(function (btn) {
+        var code = btn.getAttribute('data-tap');
+        btn.addEventListener('pointerdown', function (e) {
+          e.preventDefault();
+          btn.classList.add('held');
+          sendKey(code, true);
+        });
+        var end = function () {
+          if (!btn.classList.contains('held')) return;
+          btn.classList.remove('held');
+          sendKey(code, false);
+        };
+        btn.addEventListener('pointerup', end);
+        btn.addEventListener('pointercancel', end);
+      });
+
+      // ---- 触控开关 ----
+      toggle.addEventListener('click', function () {
+        enabled = !enabled;
+        toggle.textContent = enabled ? '触控·开' : '触控·关';
+        toggle.classList.toggle('off', !enabled);
+        if (!enabled) releaseAllKeys();
+        refresh();
+      });
+
+      // ---- 横屏引导 ----
+      document.getElementById('lg-dismiss').addEventListener('click', function () {
+        guideDismissed = true;
+        guide.classList.remove('on');
+      });
+      document.getElementById('lg-rotate').addEventListener('click', function () {
+        guideHint.hidden = false;
+        var el = document.documentElement;
+        try {
+          var p = el.requestFullscreen && el.requestFullscreen();
+          if (p && p.catch) p.catch(function () {});
+        } catch (err) {}
+        try {
+          if (screen.orientation && screen.orientation.lock) {
+            var q = screen.orientation.lock('landscape');
+            if (q && q.catch) q.catch(function () {});
+          }
+        } catch (err) {}
+      });
+
+      // ---- 菜单/介绍/暂停时自动隐藏并释放按键 ----
+      function menuVisible() {
+        var sels = ['.intro', '.mission-menu', '.pause-menu', '.overlay'];
+        for (var i = 0; i < sels.length; i++) {
+          var el = document.querySelector(sels[i]);
+          if (el && !el.hidden && el.getClientRects().length > 0) return true;
+        }
+        if (document.querySelector('dialog[open]')) return true;
+        return false;
+      }
+      function isPortrait() {
+        return window.innerHeight > window.innerWidth;
+      }
+      function panelRect(sel) {
+        var el = document.querySelector(sel);
+        if (!el || el.hidden) return null;
+        var r = el.getBoundingClientRect();
+        if (r.width === 0 && r.height === 0) return null;
+        return r;
+      }
+      // 横屏时按游戏面板实测位置，把左右两组控制放进上下两排面板之间的中带，
+      // 避免遮挡飞行数据 / 小地图 / 雷达 / 武器面板；中带太矮时自动缩小两档；
+      // 竖屏用 CSS 固定位置即可。
+      function adaptLayout() {
+        if (isPortrait() || !layer.classList.contains('on')) {
+          leftEl.style.top = '';
+          rightEl.style.top = '';
+          layer.classList.remove('sz-compact', 'sz-mini');
+          return;
+        }
+        var topEdge = 51; // 顶栏下方
+        ['.location', '.weapon-panel', '.ops-panel', '.radar-panel'].forEach(function (s) {
+          var r = panelRect(s);
+          if (r) topEdge = Math.max(topEdge, r.bottom);
+        });
+        var botEdge = window.innerHeight - 48; // 底栏上方
+        ['.telemetry', '.map-box'].forEach(function (s) {
+          var r = panelRect(s);
+          if (r) botEdge = Math.min(botEdge, r.top);
+        });
+        var bandTop = topEdge + 6, bandBot = botEdge - 6;
+        var bandH = bandBot - bandTop;
+        layer.classList.remove('sz-compact', 'sz-mini');
+        if (bandH < 84) layer.classList.add('sz-compact');
+        if (bandH < 68) { layer.classList.remove('sz-compact'); layer.classList.add('sz-mini'); }
+        var lh = leftEl.offsetHeight || 84;
+        var top = Math.min(184, bandBot - lh);
+        top = Math.max(bandTop, top);
+        leftEl.style.top = top + 'px';
+        var rh = rightEl.offsetHeight || 56;
+        var rtop = Math.min(200, bandBot - rh);
+        rtop = Math.max(bandTop, rtop);
+        rightEl.style.top = rtop + 'px';
+      }
+      function refresh() {
+        var inMenu = menuVisible();
+        if (inMenu) releaseAllKeys();
+        var flying = !inMenu;
+        layer.classList.toggle('on', flying && enabled);
+        var showGuide = flying && enabled && isPortrait() && !guideDismissed;
+        guide.classList.toggle('on', showGuide);
+        adaptLayout();
+      }
+      setInterval(refresh, 250);
+      window.addEventListener('resize', refresh);
+      window.addEventListener('orientationchange', function () {
+        setTimeout(refresh, 300);
+      });
+      document.addEventListener('visibilitychange', function () {
+        if (document.hidden) releaseAllKeys();
+      });
+      window.addEventListener('blur', releaseAllKeys);
+      window.addEventListener('pagehide', releaseAllKeys);
+      refresh();
+    })();
+    </script>
+  </body>
+</html>
